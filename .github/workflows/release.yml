@@ -73,7 +73,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Upload archive artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: discord_mail_router-${{ steps.meta.outputs.version }}
           path: |
