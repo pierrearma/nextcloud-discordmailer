@@ -46,7 +46,7 @@ sudo -u www-data php /var/www/nextcloud/occ app:enable discord_mail_router
 sudo -u www-data php occ config:app:set discord_mail_router bot_token --value="YOUR_BOT_TOKEN"
 
 # Optional settings (default values shown)
-sudo -u www-data php occ config:app:set discord_mail_router enabled --value="true" --type=boolean
+sudo -u www-data php occ config:app:set discord_mail_router routing_enabled --value="true" --type=boolean
 sudo -u www-data php occ config:app:set discord_mail_router target_domain --value="id.discord"
 sudo -u www-data php occ config:app:set discord_mail_router attachment_mode --value="transfer"
 sudo -u www-data php occ config:app:set discord_mail_router embed_color --value="#0082C9"

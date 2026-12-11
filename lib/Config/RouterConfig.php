@@ -19,7 +19,8 @@ use OCP\IAppConfig;
  *   occ config:app:set discord_mail_router <key> --value="..."
  */
 class RouterConfig {
-	public const KEY_ENABLED = 'enabled';
+	// Never use 'enabled' — it is reserved by Nextcloud Core in oc_appconfig (string 'yes'/'no').
+	public const KEY_ENABLED = 'routing_enabled';
 	public const KEY_BOT_TOKEN = 'bot_token';
 	public const KEY_TARGET_DOMAIN = 'target_domain';
 	public const KEY_ATTACHMENT_MODE = 'attachment_mode';
