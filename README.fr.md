@@ -30,8 +30,9 @@ Extension Nextcloud (compatible **Nextcloud 35 / Hub 26**, PHP 8.2+) agissant co
 # Option 1 : depuis une archive release (GitHub Releases ou `make appstore`)
 tar -xzf discord_mail_router-1.0.0.tar.gz -C /var/www/nextcloud/custom_apps/
 
-# Option 2 : depuis ce dépôt (après compilation du frontend `npm ci && npm run build`)
+# Option 2 : depuis ce dépôt (compiler d'abord le frontend)
 git clone https://github.com/pierrearma/nextcloud-discordmailer.git /var/www/nextcloud/custom_apps/discord_mail_router
+cd /var/www/nextcloud/custom_apps/discord_mail_router && npm ci && npm run build
 
 # Permissions & activation
 chown -R www-data:www-data /var/www/nextcloud/custom_apps/discord_mail_router
@@ -59,8 +60,9 @@ sudo -u www-data php occ discord_mail_router:test 193737921407221760
 ## Développement, Tests & Packaging
 
 ```bash
-# Synchroniser l10n/*.js depuis l10n/*.json et compiler le frontend Vue 3
+# Vérifier les types TS, synchroniser l10n/*.js depuis l10n/*.json et compiler le frontend Vue 3
 npm ci
+npm run typecheck
 npm run l10n:sync
 npm run build
 
