@@ -39,6 +39,25 @@ chown -R www-data:www-data /var/www/nextcloud/custom_apps/discord_mail_router
 sudo -u www-data php /var/www/nextcloud/occ app:enable discord_mail_router
 ```
 
+## Updating
+
+> Your configuration (Bot Token, target domain, attachment mode, etc.) is stored in Nextcloud's database (`oc_appconfig`) and is preserved when replacing the app folder.
+
+```bash
+# Option 1: from a new release archive (recommended)
+rm -rf /var/www/nextcloud/custom_apps/discord_mail_router
+tar -xzf discord_mail_router-<version>.tar.gz -C /var/www/nextcloud/custom_apps/
+
+# Option 2: from a Git clone
+cd /var/www/nextcloud/custom_apps/discord_mail_router
+git pull
+npm ci && npm run build
+
+# Fix permissions & run Nextcloud upgrade
+chown -R www-data:www-data /var/www/nextcloud/custom_apps/discord_mail_router
+sudo -u www-data php /var/www/nextcloud/occ upgrade
+```
+
 ## Configuration via `occ` or Admin UI
 
 ```bash

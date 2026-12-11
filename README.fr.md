@@ -39,6 +39,25 @@ chown -R www-data:www-data /var/www/nextcloud/custom_apps/discord_mail_router
 sudo -u www-data php /var/www/nextcloud/occ app:enable discord_mail_router
 ```
 
+## Mise à jour
+
+> Ta configuration (token du Bot, domaine cible, gestion des pièces jointes, etc.) est stockée dans la base de données Nextcloud (`oc_appconfig`) et est conservée lors du remplacement du dossier de l'extension.
+
+```bash
+# Option 1 : depuis une nouvelle archive release (recommandé)
+rm -rf /var/www/nextcloud/custom_apps/discord_mail_router
+tar -xzf discord_mail_router-<version>.tar.gz -C /var/www/nextcloud/custom_apps/
+
+# Option 2 : depuis un clone Git
+cd /var/www/nextcloud/custom_apps/discord_mail_router
+git pull
+npm ci && npm run build
+
+# Permissions & mise à jour Nextcloud
+chown -R www-data:www-data /var/www/nextcloud/custom_apps/discord_mail_router
+sudo -u www-data php /var/www/nextcloud/occ upgrade
+```
+
 ## Configuration via `occ` ou Interface Admin
 
 ```bash
