@@ -73,3 +73,8 @@ composer cs:check
 # Générer une archive release propre (également automatisé via GitHub Actions)
 make appstore
 ```
+
+## Licence
+
+Copyright © 2026 **pierrearma**.
+Distribué sous licence **GNU Affero General Public License v3.0 ou ultérieure (AGPL-3.0-or-later)** — voir [LICENSE](LICENSE) pour plus de détails.

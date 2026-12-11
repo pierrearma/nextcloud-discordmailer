@@ -73,3 +73,8 @@ composer cs:check
 # Build a clean release tarball (also automated via GitHub Actions)
 make appstore
 ```
+
+## License
+
+Copyright © 2026 **pierrearma**.
+Licensed under the **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)** — see [LICENSE](LICENSE) for details.
