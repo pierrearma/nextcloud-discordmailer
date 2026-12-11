@@ -1,0 +1,75 @@
+# Discord Mail Router (`discord_mail_router`)
+
+*Lire dans d'autres langues : [English](README.md) | **Français***
+
+Extension Nextcloud (compatible **Nextcloud 35 / Hub 26**, PHP 8.2+) agissant comme un routeur sélectif pour tous les e-mails sortants de Nextcloud, **sans serveur SMTP intermédiaire ni conteneur supplémentaire**.
+
+## Fonctionnalités
+
+- **Routage sélectif basé sur le domaine** :
+  - Destinataires classiques (ex. `contact@example.com`) → envoyés via la configuration SMTP/Sendmail native de Nextcloud.
+  - Destinataires Discord (`<discord_user_id>@id.discord`, domaine configurable) → interceptés et envoyés en message privé (DM) via l'**API REST Discord v10** (Bot Token).
+  - E-mails mixtes (`To`, `Cc`, `Bcc`) → séparation stricte des canaux, **zéro fuite** d'adresses `@id.discord` dans les en-têtes SMTP.
+- **Conversion HTML → Markdown & Embed Discord** :
+  - Conversion propre du HTML Nextcloud (`<a href>` → `[texte](url)`, gras, italique, listes, citations, nettoyage `<style>` / `<script>` / logo `cid:`), fallback sur `PlainBody`, respect strict des limites Discord (256 / 4096 / 6000 caractères).
+  - Gestion des pièces jointes configurable en administration : transfert (`transfer`, jusqu'à 10 Mo par fichier, invitations `.ics` incluses), liste seule (`list_only`), ou ignoré (`ignore`).
+- **Résilience & Rate-Limit** :
+  - Cache des canaux DM via `OCP\ICacheFactory` (TTL 24 h).
+  - Retry immédiat court sur HTTP 429 (`Retry-After <= 3s`) et **rattrapage asynchrone automatique** via `OCP\BackgroundJob\QueuedJob` (`cron.php`, backoff exponentiel, 5 tentatives max) pour les rate-limits prolongés et erreurs `5xx`.
+  - Aucun retry sur les erreurs permanentes (`50007` DM fermés, `10013` utilisateur inconnu, `401` token invalide).
+- **Administration & Multilingue** :
+  - Page d'administration Vue 3 / `@nextcloud/vue` (**Paramètres d'administration → Routeur Mail Discord**) avec bouton de test DM.
+  - Multilingue natif Nextcloud : anglais (`l10n/en.json` & `l10n/en.js`, également langue source) et français (`l10n/fr.json` & `l10n/fr.js`).
+  - Commande CLI `occ discord_mail_router:test <discord_id>`.
+
+## Installation sur Nextcloud 35
+
+> **Important :** le dossier déployé dans `custom_apps/` doit s'appeler **`discord_mail_router`** (identifiant `<id>` déclaré dans `appinfo/info.xml`).
+
+```bash
+# Option 1 : depuis une archive release (GitHub Releases ou `make appstore`)
+tar -xzf discord_mail_router-1.0.0.tar.gz -C /var/www/nextcloud/custom_apps/
+
+# Option 2 : depuis ce dépôt (après compilation du frontend `npm ci && npm run build`)
+git clone https://github.com/pierrearma/nextcloud-discordmailer.git /var/www/nextcloud/custom_apps/discord_mail_router
+
+# Permissions & activation
+chown -R www-data:www-data /var/www/nextcloud/custom_apps/discord_mail_router
+sudo -u www-data php /var/www/nextcloud/occ app:enable discord_mail_router
+```
+
+## Configuration via `occ` ou Interface Admin
+
+```bash
+# Définir le token du Bot Discord
+sudo -u www-data php occ config:app:set discord_mail_router bot_token --value="VOTRE_BOT_TOKEN"
+
+# Options facultatives (valeurs par défaut ci-dessous)
+sudo -u www-data php occ config:app:set discord_mail_router enabled --value="true" --type=boolean
+sudo -u www-data php occ config:app:set discord_mail_router target_domain --value="id.discord"
+sudo -u www-data php occ config:app:set discord_mail_router attachment_mode --value="transfer"
+sudo -u www-data php occ config:app:set discord_mail_router embed_color --value="#0082C9"
+
+# Tester l'envoi d'un DM depuis la ligne de commande
+sudo -u www-data php occ discord_mail_router:test 193737921407221760
+```
+
+> Pour que le bot puisse envoyer un DM à un utilisateur Discord, le bot et l'utilisateur doivent partager au moins un serveur Discord et l'utilisateur doit autoriser les messages privés des membres du serveur.
+
+## Développement, Tests & Packaging
+
+```bash
+# Synchroniser l10n/*.js depuis l10n/*.json et compiler le frontend Vue 3
+npm ci
+npm run l10n:sync
+npm run build
+
+# Lancer les tests unitaires, Psalm et php-cs-fixer
+composer install
+composer test:unit
+composer psalm
+composer cs:check
+
+# Générer une archive release propre (également automatisé via GitHub Actions)
+make appstore
+```

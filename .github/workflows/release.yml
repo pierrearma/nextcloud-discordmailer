@@ -1,0 +1,92 @@
+# SPDX-FileCopyrightText: 2026 pierrearma
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Release Archive
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish a GitHub Release (using version from appinfo/info.xml)'
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  qa:
+    name: Pre-release QA
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: dom, json, libxml, mbstring
+          tools: composer:v2
+
+      - name: Install Composer dependencies & verify
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          composer test:unit
+          composer psalm
+          composer cs:check
+
+  package-and-release:
+    name: Build & Package Archive
+    needs: qa
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install xmllint
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils
+
+      - name: Build frontend and generate Nextcloud archive
+        run: make appstore
+
+      - name: Generate SHA-256 checksum & resolve version
+        id: meta
+        run: |
+          VERSION=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' appinfo/info.xml | head -n 1)
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          cd build/artifacts
+          sha256sum *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: discord_mail_router-${{ steps.meta.outputs.version }}
+          path: |
+            build/artifacts/*.tar.gz
+            build/artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || steps.meta.outputs.tag }}
+          files: |
+            build/artifacts/*.tar.gz
+            build/artifacts/SHA256SUMS.txt
+          generate_release_notes: true

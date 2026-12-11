@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<!--
+  - SPDX-FileCopyrightText: 2026 pierrearma
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>discord_mail_router</id>
+	<name>Discord Mail Router</name>
+	<summary>Selective router for outgoing Nextcloud emails to Discord DMs or native SMTP</summary>
+	<description><![CDATA[Intercepts outgoing Nextcloud emails and selectively routes recipients matching a configured virtual domain (default: <discord_user_id>@id.discord) to Discord Direct Messages via the Discord REST API v10, while preserving native SMTP delivery for standard email addresses without header leaks.]]></description>
+	<version>1.0.0</version>
+	<licence>agpl</licence>
+	<author>pierrearma</author>
+	<namespace>DiscordMailRouter</namespace>
+	<category>integration</category>
+	<category>tools</category>
+	<website>https://github.com/pierrearma/nextcloud-discordmailer</website>
+	<bugs>https://github.com/pierrearma/nextcloud-discordmailer/issues</bugs>
+	<repository type="git">https://github.com/pierrearma/nextcloud-discordmailer.git</repository>
+	<dependencies>
+		<php min-version="8.2"/>
+		<nextcloud min-version="35" max-version="35"/>
+	</dependencies>
+	<commands>
+		<command>OCA\DiscordMailRouter\Command\TestDmCommand</command>
+	</commands>
+	<settings>
+		<admin>OCA\DiscordMailRouter\Settings\AdminSettings</admin>
+		<admin-section>OCA\DiscordMailRouter\Settings\AdminSection</admin-section>
+	</settings>
+</info>

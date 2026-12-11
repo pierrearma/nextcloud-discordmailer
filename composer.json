@@ -1,0 +1,44 @@
+{
+	"name": "pierrearma/discord_mail_router",
+	"description": "Selective router for outgoing Nextcloud emails to Discord Direct Messages or native SMTP",
+	"license": "AGPL-3.0-or-later",
+	"type": "project",
+	"authors": [
+		{
+			"name": "pierrearma",
+			"homepage": "https://github.com/pierrearma"
+		}
+	],
+	"config": {
+		"optimize-autoloader": true,
+		"sort-packages": true
+	},
+	"require": {
+		"php": ">=8.2",
+		"ext-dom": "*",
+		"ext-json": "*",
+		"ext-libxml": "*",
+		"ext-mbstring": "*"
+	},
+	"require-dev": {
+		"nextcloud/coding-standard": "^1.4",
+		"nextcloud/ocp": "dev-stable33",
+		"phpunit/phpunit": "^11.5",
+		"symfony/console": "^6.4 || ^7.0",
+		"symfony/mime": "^6.4 || ^7.0",
+		"vimeo/psalm": "^6.0"
+	},
+	"autoload-dev": {
+		"psr-4": {
+			"OCA\\DiscordMailRouter\\": "lib/",
+			"OCA\\DiscordMailRouter\\Tests\\": "tests/",
+			"OCP\\": "vendor/nextcloud/ocp/OCP/"
+		}
+	},
+	"scripts": {
+		"cs:check": "php-cs-fixer fix --dry-run --diff",
+		"cs:fix": "php-cs-fixer fix",
+		"psalm": "psalm --no-cache",
+		"test:unit": "phpunit -c tests/phpunit.xml --testsuite unit"
+	}
+}
