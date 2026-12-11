@@ -20,6 +20,12 @@ updates:
         dependency-type: "development"
         patterns:
           - "*"
+    ignore:
+      # @nextcloud/vite-config@2.x requires Vite 7 and TypeScript 5
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore(deps)"
 
@@ -36,6 +42,16 @@ updates:
         dependency-type: "development"
         patterns:
           - "*"
+    ignore:
+      # Keep PHP 8.2 compatibility (these majors require PHP 8.4+)
+      - dependency-name: "phpunit/phpunit"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "symfony/console"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "symfony/mime"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "vimeo/psalm"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore(deps)"
 
@@ -47,5 +63,9 @@ updates:
       time: "08:00"
       timezone: "Europe/Paris"
     open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"
     commit-message:
       prefix: "chore(ci)"
