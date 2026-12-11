@@ -145,9 +145,9 @@
 	</div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed, ref } from 'vue'
-import axios from '@nextcloud/axios'
+import axios, { isAxiosError } from '@nextcloud/axios'
 import { loadState } from '@nextcloud/initial-state'
 import { t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
@@ -157,52 +157,79 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcPasswordField from '@nextcloud/vue/components/NcPasswordField'
 import NcSettingsSection from '@nextcloud/vue/components/NcSettingsSection'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import type {
+	ApiErrorBody,
+	AttachmentMode,
+	FeedbackMessage,
+	RouterSettingsState,
+	SaveSettingsPayload,
+	TestDmResponse,
+} from '../types'
 
-const initial = loadState('discord_mail_router', 'settings', {
+const DEFAULT_SETTINGS: RouterSettingsState = {
 	enabled: true,
 	botTokenConfigured: false,
 	targetDomain: 'id.discord',
 	attachmentMode: 'transfer',
 	embedColor: '#0082C9',
-})
+}
 
-const enabled = ref(Boolean(initial.enabled))
-const botTokenConfigured = ref(Boolean(initial.botTokenConfigured))
-const botTokenInput = ref('')
-const targetDomain = ref(String(initial.targetDomain ?? 'id.discord'))
-const attachmentMode = ref(String(initial.attachmentMode ?? 'transfer'))
-const embedColor = ref(String(initial.embedColor ?? '#0082C9'))
+function normalizeAttachmentMode(value: unknown): AttachmentMode {
+	if (value === 'transfer' || value === 'list_only' || value === 'ignore') {
+		return value
+	}
+	return 'transfer'
+}
 
-const saving = ref(false)
-const saveFeedback = ref(null)
+function extractErrorMessage(error: unknown, fallback: string): string {
+	if (isAxiosError<ApiErrorBody>(error)) {
+		return error.response?.data?.error ?? error.message ?? fallback
+	}
+	if (error instanceof Error && error.message !== '') {
+		return error.message
+	}
+	return fallback
+}
 
-const testDiscordId = ref('')
-const testing = ref(false)
-const testFeedback = ref(null)
+const initial = loadState<RouterSettingsState>('discord_mail_router', 'settings', DEFAULT_SETTINGS)
 
-const embedColorPicker = computed({
-	get() {
-		return /^#[0-9A-Fa-f]{6}$/.test(embedColor.value) ? embedColor.value : '#0082C9'
+const enabled = ref<boolean>(Boolean(initial.enabled))
+const botTokenConfigured = ref<boolean>(Boolean(initial.botTokenConfigured))
+const botTokenInput = ref<string>('')
+const targetDomain = ref<string>(String(initial.targetDomain ?? DEFAULT_SETTINGS.targetDomain))
+const attachmentMode = ref<AttachmentMode>(normalizeAttachmentMode(initial.attachmentMode))
+const embedColor = ref<string>(String(initial.embedColor ?? DEFAULT_SETTINGS.embedColor))
+
+const saving = ref<boolean>(false)
+const saveFeedback = ref<FeedbackMessage | null>(null)
+
+const testDiscordId = ref<string>('')
+const testing = ref<boolean>(false)
+const testFeedback = ref<FeedbackMessage | null>(null)
+
+const embedColorPicker = computed<string>({
+	get(): string {
+		return /^#[0-9A-Fa-f]{6}$/.test(embedColor.value) ? embedColor.value : DEFAULT_SETTINGS.embedColor
 	},
-	set(val) {
+	set(val: string): void {
 		embedColor.value = val.toUpperCase()
 	},
 })
 
-function applyServerState(data) {
+function applyServerState(data: Partial<RouterSettingsState>): void {
 	enabled.value = Boolean(data.enabled)
 	botTokenConfigured.value = Boolean(data.botTokenConfigured)
-	targetDomain.value = String(data.targetDomain ?? 'id.discord')
-	attachmentMode.value = String(data.attachmentMode ?? 'transfer')
-	embedColor.value = String(data.embedColor ?? '#0082C9')
+	targetDomain.value = String(data.targetDomain ?? DEFAULT_SETTINGS.targetDomain)
+	attachmentMode.value = normalizeAttachmentMode(data.attachmentMode)
+	embedColor.value = String(data.embedColor ?? DEFAULT_SETTINGS.embedColor)
 }
 
-async function saveSettings() {
+async function saveSettings(): Promise<void> {
 	saving.value = true
 	saveFeedback.value = null
 
 	try {
-		const payload = {
+		const payload: SaveSettingsPayload = {
 			enabled: enabled.value,
 			targetDomain: targetDomain.value.trim(),
 			attachmentMode: attachmentMode.value,
@@ -212,7 +239,7 @@ async function saveSettings() {
 			payload.botToken = botTokenInput.value.trim()
 		}
 
-		const response = await axios.put(
+		const response = await axios.put<RouterSettingsState>(
 			generateUrl('/apps/discord_mail_router/api/settings'),
 			payload,
 		)
@@ -222,24 +249,25 @@ async function saveSettings() {
 			type: 'success',
 			message: t('discord_mail_router', 'Settings saved successfully.'),
 		}
-	} catch (error) {
+	} catch (error: unknown) {
 		saveFeedback.value = {
 			type: 'error',
-			message: error.response?.data?.error ?? error.message ?? t('discord_mail_router', 'Failed to save settings.'),
+			message: extractErrorMessage(error, t('discord_mail_router', 'Failed to save settings.')),
 		}
 	} finally {
 		saving.value = false
 	}
 }
 
-async function clearToken() {
+async function clearToken(): Promise<void> {
 	saving.value = true
 	saveFeedback.value = null
 
 	try {
-		const response = await axios.put(
+		const payload: SaveSettingsPayload = { clearBotToken: true }
+		const response = await axios.put<RouterSettingsState>(
 			generateUrl('/apps/discord_mail_router/api/settings'),
-			{ clearBotToken: true },
+			payload,
 		)
 		applyServerState(response.data)
 		botTokenInput.value = ''
@@ -247,22 +275,22 @@ async function clearToken() {
 			type: 'info',
 			message: t('discord_mail_router', 'Bot Token removed.'),
 		}
-	} catch (error) {
+	} catch (error: unknown) {
 		saveFeedback.value = {
 			type: 'error',
-			message: error.response?.data?.error ?? error.message ?? t('discord_mail_router', 'Failed to remove Bot Token.'),
+			message: extractErrorMessage(error, t('discord_mail_router', 'Failed to remove Bot Token.')),
 		}
 	} finally {
 		saving.value = false
 	}
 }
 
-async function sendTestDm() {
+async function sendTestDm(): Promise<void> {
 	testing.value = true
 	testFeedback.value = null
 
 	try {
-		const response = await axios.post(
+		const response = await axios.post<TestDmResponse>(
 			generateUrl('/apps/discord_mail_router/api/test'),
 			{ discordId: testDiscordId.value.trim() },
 		)
@@ -270,10 +298,10 @@ async function sendTestDm() {
 			type: 'success',
 			message: response.data?.message ?? t('discord_mail_router', 'Test Direct Message sent successfully.'),
 		}
-	} catch (error) {
+	} catch (error: unknown) {
 		testFeedback.value = {
 			type: 'error',
-			message: error.response?.data?.error ?? error.message ?? t('discord_mail_router', 'Failed to send test message.'),
+			message: extractErrorMessage(error, t('discord_mail_router', 'Failed to send test message.')),
 		}
 	} finally {
 		testing.value = false

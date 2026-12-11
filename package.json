@@ -15,6 +15,7 @@
 		"build": "vite --mode production build",
 		"dev": "vite --mode development build",
 		"watch": "vite --mode development build --watch",
+		"typecheck": "vue-tsc --noEmit",
 		"l10n:sync": "node scripts/sync-l10n.mjs"
 	},
 	"dependencies": {
@@ -29,7 +30,8 @@
 		"@nextcloud/browserslist-config": "^3.1.2",
 		"@nextcloud/vite-config": "^2.5.4",
 		"typescript": "^5.9.3",
-		"vite": "^7.3.7"
+		"vite": "^7.3.7",
+		"vue-tsc": "^3.4.1"
 	},
 	"engines": {
 		"node": ">=20.19"

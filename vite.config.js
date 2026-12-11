@@ -6,7 +6,7 @@
 import { createAppConfig } from '@nextcloud/vite-config'
 
 export default createAppConfig({
-	admin: 'src/admin.js',
+	admin: 'src/admin.ts',
 }, {
 	// Workaround for upstream @nextcloud/vite-config REUSELicensesPlugin infinite recursion on Windows drive roots.
 	extractLicenseInformation: process.platform !== 'win32',

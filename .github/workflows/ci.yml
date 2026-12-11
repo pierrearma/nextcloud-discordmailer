@@ -70,8 +70,9 @@ jobs:
       - name: Security audit (runtime npm dependencies)
         run: npm audit --omit=dev --audit-level=high
 
-      - name: Sync l10n & build frontend
+      - name: Typecheck, sync l10n & build frontend
         run: |
+          npm run typecheck
           npm run l10n:sync
           npm run build
 
