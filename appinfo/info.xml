@@ -7,9 +7,9 @@
 	xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
 	<id>discord_mail_router</id>
 	<name>Discord Mail Router</name>
-	<summary>Selective router for outgoing Nextcloud emails to Discord DMs or native SMTP</summary>
-	<description><![CDATA[Intercepts outgoing Nextcloud emails and selectively routes recipients matching a configured virtual domain (default: <discord_user_id>@id.discord) to Discord Direct Messages via the Discord REST API v10, while preserving native SMTP delivery for standard email addresses without header leaks.]]></description>
-	<version>1.0.0</version>
+	<summary>Selective router for outgoing Nextcloud emails to Discord DMs, channels, or native SMTP</summary>
+	<description><![CDATA[Intercepts outgoing Nextcloud emails and selectively routes recipients matching configured virtual domains (default: <discord_user_id>@id.discord for DMs and <discord_channel_id>@channel.discord for channels) via the Discord REST API v10, while preserving native SMTP delivery for standard email addresses without header leaks.]]></description>
+	<version>1.1.0</version>
 	<licence>agpl</licence>
 	<author>pierrearma</author>
 	<namespace>DiscordMailRouter</namespace>
