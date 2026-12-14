@@ -20,9 +20,11 @@ class RouterConfigTest extends TestCase {
 	private function createConfig(array &$store): RouterConfig {
 		$appConfig = $this->createMock(IAppConfig::class);
 		$appConfig->method('getValueString')->willReturnCallback(
-			static fn (string $app, string $key, string $default = ''): string => isset($store[$key]) && is_string($store[$key])
-				? $store[$key]
-				: $default,
+			static function (string $app, string $key, string $default = '') use (&$store): string {
+				return isset($store[$key]) && is_string($store[$key])
+					? $store[$key]
+					: $default;
+			},
 		);
 		$appConfig->method('setValueString')->willReturnCallback(
 			static function (string $app, string $key, string $value) use (&$store): bool {
