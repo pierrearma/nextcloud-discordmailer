@@ -25,8 +25,9 @@ class RouterConfigTest extends TestCase {
 				: $default,
 		);
 		$appConfig->method('setValueString')->willReturnCallback(
-			static function (string $app, string $key, string $value) use (&$store): void {
+			static function (string $app, string $key, string $value) use (&$store): bool {
 				$store[$key] = $value;
+				return true;
 			},
 		);
 		$appConfig->method('deleteKey')->willReturnCallback(
