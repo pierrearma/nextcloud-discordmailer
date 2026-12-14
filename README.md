@@ -8,7 +8,8 @@ A custom Nextcloud app (compatible with **Nextcloud 35 / Hub 26**, PHP 8.2+) tha
 
 - **Domain-based selective routing**:
   - Standard email recipients (e.g. `contact@example.com`) are delivered through Nextcloud's native SMTP/Sendmail configuration.
-  - Discord recipients (`<discord_user_id>@id.discord`, configurable domain) are intercepted and delivered as Direct Messages (DMs) via the **Discord REST API v10** using a Discord Bot Token.
+  - Discord Direct Message recipients (`<discord_user_id>@id.discord`, configurable domain) are intercepted and delivered as Direct Messages (DMs) via the **Discord REST API v10** using a Discord Bot Token.
+  - Discord Channel recipients (`<discord_channel_id>@channel.discord`, configurable domain, with optional channel ID allowlist) are posted directly to Discord text channels, announcement channels, or threads via the same Bot.
   - Mixed emails (`To`, `Cc`, `Bcc`) are strictly split per channel with **zero leakage** of virtual Discord addresses in SMTP headers.
 - **HTML → Discord Markdown & Embed conversion**:
   - Cleanly converts Nextcloud HTML emails (`<a href>` → `[label](url)`, bold, italic, lists, blockquotes, stripping `<style>` / `<script>` / inline `cid:` logos), with automatic `PlainBody` fallback and strict enforcement of Discord API limits (256 / 4096 / 6000 characters).
@@ -16,11 +17,11 @@ A custom Nextcloud app (compatible with **Nextcloud 35 / Hub 26**, PHP 8.2+) tha
 - **Resilience & Rate-Limit handling**:
   - DM channel caching via `OCP\ICacheFactory` (24h TTL).
   - Short synchronous retry on HTTP 429 (`Retry-After <= 3s`) and **automatic asynchronous retry** via `OCP\BackgroundJob\QueuedJob` (`cron.php`, exponential backoff, up to 5 attempts) for longer rate limits and `5xx` errors.
-  - Permanent errors (`50007` DMs disabled, `10013` unknown user, `401` invalid token) are never retried and are logged cleanly.
+  - Permanent errors (`50007` DMs disabled, `10013` unknown user, `10003` unknown channel, `50001` missing access, `50013` missing permissions, `401` invalid token) are never retried and are logged cleanly.
 - **Administration & Multilingual**:
-  - Vue 3 / `@nextcloud/vue` Admin Settings page (**Administration settings → Discord Mail Router**) with a built-in Test DM tool.
+  - Vue 3 / `@nextcloud/vue` Admin Settings page (**Administration settings → Discord Mail Router**) with a built-in Test DM / Channel tool and optional channel allowlist.
   - Native Nextcloud i18n/l10n: English (`l10n/en.json` & `l10n/en.js`, also the source language) and French (`l10n/fr.json` & `l10n/fr.js`).
-  - CLI command: `occ discord_mail_router:test <discord_id>`.
+  - CLI command: `occ discord_mail_router:test <discord_id> [--channel]`.
 
 ## Installation on Nextcloud 35
 
@@ -67,14 +68,18 @@ sudo -u www-data php occ config:app:set discord_mail_router bot_token --value="Y
 # Optional settings (default values shown)
 sudo -u www-data php occ config:app:set discord_mail_router routing_enabled --value="true" --type=boolean
 sudo -u www-data php occ config:app:set discord_mail_router target_domain --value="id.discord"
+sudo -u www-data php occ config:app:set discord_mail_router channel_target_domain --value="channel.discord"
+sudo -u www-data php occ config:app:set discord_mail_router allowed_channel_ids --value="" # optional comma-separated channel IDs
 sudo -u www-data php occ config:app:set discord_mail_router attachment_mode --value="transfer"
 sudo -u www-data php occ config:app:set discord_mail_router embed_color --value="#0082C9"
 
-# Send a test DM from the command line
+# Send a test DM or channel message from the command line
 sudo -u www-data php occ discord_mail_router:test 193737921407221760
+sudo -u www-data php occ discord_mail_router:test 123456789012345678 --channel
 ```
 
-> For the bot to send a DM to a Discord user, both the bot and the user must share at least one Discord server and the user must allow direct messages from server members.
+> - For **Direct Messages**, both the bot and the user must share at least one Discord server and the user must allow direct messages from server members.
+> - For **Discord Channels**, the bot must be in the server and have `View Channel`, `Send Messages`, `Embed Links`, and `Attach Files` (when attachment transfer is enabled) permissions on the target channel.
 
 ## Development, Testing & Packaging
 

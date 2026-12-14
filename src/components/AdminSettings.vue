@@ -6,7 +6,7 @@
 	<div class="discord-mail-router-settings">
 		<NcSettingsSection
 			:name="t('discord_mail_router', 'Discord Mail Router')"
-			:description="t('discord_mail_router', 'Selectively route outgoing Nextcloud notifications targeting your virtual Discord domain to Discord Direct Messages while keeping standard email delivery untouched.')">
+			:description="t('discord_mail_router', 'Selectively route outgoing Nextcloud notifications targeting your virtual Discord domains to Discord Direct Messages or channels while keeping standard email delivery untouched.')">
 			<form class="discord-mail-router-settings__form" @submit.prevent="saveSettings">
 				<NcCheckboxRadioSwitch
 					v-model="enabled"
@@ -40,9 +40,25 @@
 				<div class="discord-mail-router-settings__field">
 					<NcTextField
 						v-model="targetDomain"
-						:label="t('discord_mail_router', 'Target virtual domain')"
+						:label="t('discord_mail_router', 'Target virtual domain (Direct Messages)')"
 						placeholder="id.discord"
 						:helper-text="t('discord_mail_router', 'Recipients formatted as <discord_user_id>@<domain> (e.g. 193737921407221760@id.discord) are routed to Discord DMs and never sent via SMTP.')" />
+				</div>
+
+				<div class="discord-mail-router-settings__field">
+					<NcTextField
+						v-model="channelTargetDomain"
+						:label="t('discord_mail_router', 'Target virtual domain (Channels)')"
+						placeholder="channel.discord"
+						:helper-text="t('discord_mail_router', 'Recipients formatted as <discord_channel_id>@<domain> (e.g. 123456789012345678@channel.discord) are posted directly to Discord channels by the bot.')" />
+				</div>
+
+				<div class="discord-mail-router-settings__field">
+					<NcTextArea
+						v-model="allowedChannelIdsInput"
+						:label="t('discord_mail_router', 'Allowed Discord Channel IDs (optional)')"
+						placeholder="123456789012345678"
+						:helper-text="t('discord_mail_router', 'Leave empty to allow every channel where the bot has Send Messages permission. Otherwise enter allowed 17–20 digit channel IDs (one per line or comma-separated).')" />
 				</div>
 
 				<fieldset class="discord-mail-router-settings__fieldset">
@@ -113,15 +129,41 @@
 		</NcSettingsSection>
 
 		<NcSettingsSection
-			:name="t('discord_mail_router', 'Test Discord Direct Message')"
-			:description="t('discord_mail_router', 'Send a test Embed DM to verify your Bot Token and confirm that the bot can reach the target user.')">
-			<form class="discord-mail-router-settings__test-form" @submit.prevent="sendTestDm">
+			:name="t('discord_mail_router', 'Test Discord delivery')"
+			:description="t('discord_mail_router', 'Send a test Embed to a Discord user (DM) or channel to verify your Bot Token and permissions.')">
+			<form class="discord-mail-router-settings__test-form" @submit.prevent="sendTestMessage">
+				<fieldset class="discord-mail-router-settings__fieldset">
+					<legend class="discord-mail-router-settings__legend">
+						{{ t('discord_mail_router', 'Target type') }}
+					</legend>
+
+					<NcCheckboxRadioSwitch
+						v-model="testTargetType"
+						type="radio"
+						name="test_target_type"
+						value="dm">
+						{{ t('discord_mail_router', 'Direct Message (User ID)') }}
+					</NcCheckboxRadioSwitch>
+
+					<NcCheckboxRadioSwitch
+						v-model="testTargetType"
+						type="radio"
+						name="test_target_type"
+						value="channel">
+						{{ t('discord_mail_router', 'Discord Channel (Channel ID)') }}
+					</NcCheckboxRadioSwitch>
+				</fieldset>
+
 				<NcTextField
 					v-model="testDiscordId"
-					:label="t('discord_mail_router', 'Discord User ID (snowflake)')"
+					:label="testTargetType === 'channel'
+						? t('discord_mail_router', 'Discord Channel ID (snowflake)')
+						: t('discord_mail_router', 'Discord User ID (snowflake)')"
 					placeholder="193737921407221760"
 					maxlength="20"
-					:helper-text="t('discord_mail_router', 'The bot and recipient must share at least one Discord server and allow DMs from server members.')" />
+					:helper-text="testTargetType === 'channel'
+						? t('discord_mail_router', 'The bot must be in the server and have View Channel, Send Messages, and Embed Links permissions on this channel.')
+						: t('discord_mail_router', 'The bot and recipient must share at least one Discord server and allow DMs from server members.')" />
 
 				<NcButton
 					type="submit"
@@ -129,7 +171,9 @@
 					:disabled="testing || !botTokenConfigured">
 					{{ testing
 						? t('discord_mail_router', 'Sending…')
-						: t('discord_mail_router', 'Send test DM') }}
+						: (testTargetType === 'channel'
+							? t('discord_mail_router', 'Send test channel message')
+							: t('discord_mail_router', 'Send test DM')) }}
 				</NcButton>
 			</form>
 
@@ -156,10 +200,12 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcPasswordField from '@nextcloud/vue/components/NcPasswordField'
 import NcSettingsSection from '@nextcloud/vue/components/NcSettingsSection'
+import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import type {
 	ApiErrorBody,
 	AttachmentMode,
+	DiscordTargetType,
 	FeedbackMessage,
 	RouterSettingsState,
 	SaveSettingsPayload,
@@ -170,6 +216,8 @@ const DEFAULT_SETTINGS: RouterSettingsState = {
 	enabled: true,
 	botTokenConfigured: false,
 	targetDomain: 'id.discord',
+	channelTargetDomain: 'channel.discord',
+	allowedChannelIds: [],
 	attachmentMode: 'transfer',
 	embedColor: '#0082C9',
 }
@@ -197,12 +245,17 @@ const enabled = ref<boolean>(Boolean(initial.enabled))
 const botTokenConfigured = ref<boolean>(Boolean(initial.botTokenConfigured))
 const botTokenInput = ref<string>('')
 const targetDomain = ref<string>(String(initial.targetDomain ?? DEFAULT_SETTINGS.targetDomain))
+const channelTargetDomain = ref<string>(String(initial.channelTargetDomain ?? DEFAULT_SETTINGS.channelTargetDomain))
+const allowedChannelIdsInput = ref<string>(
+	Array.isArray(initial.allowedChannelIds) ? initial.allowedChannelIds.join('\n') : '',
+)
 const attachmentMode = ref<AttachmentMode>(normalizeAttachmentMode(initial.attachmentMode))
 const embedColor = ref<string>(String(initial.embedColor ?? DEFAULT_SETTINGS.embedColor))
 
 const saving = ref<boolean>(false)
 const saveFeedback = ref<FeedbackMessage | null>(null)
 
+const testTargetType = ref<DiscordTargetType>('dm')
 const testDiscordId = ref<string>('')
 const testing = ref<boolean>(false)
 const testFeedback = ref<FeedbackMessage | null>(null)
@@ -220,6 +273,8 @@ function applyServerState(data: Partial<RouterSettingsState>): void {
 	enabled.value = Boolean(data.enabled)
 	botTokenConfigured.value = Boolean(data.botTokenConfigured)
 	targetDomain.value = String(data.targetDomain ?? DEFAULT_SETTINGS.targetDomain)
+	channelTargetDomain.value = String(data.channelTargetDomain ?? DEFAULT_SETTINGS.channelTargetDomain)
+	allowedChannelIdsInput.value = Array.isArray(data.allowedChannelIds) ? data.allowedChannelIds.join('\n') : ''
 	attachmentMode.value = normalizeAttachmentMode(data.attachmentMode)
 	embedColor.value = String(data.embedColor ?? DEFAULT_SETTINGS.embedColor)
 }
@@ -232,6 +287,8 @@ async function saveSettings(): Promise<void> {
 		const payload: SaveSettingsPayload = {
 			enabled: enabled.value,
 			targetDomain: targetDomain.value.trim(),
+			channelTargetDomain: channelTargetDomain.value.trim(),
+			allowedChannelIds: allowedChannelIdsInput.value.trim(),
 			attachmentMode: attachmentMode.value,
 			embedColor: embedColor.value.trim(),
 		}
@@ -285,18 +342,25 @@ async function clearToken(): Promise<void> {
 	}
 }
 
-async function sendTestDm(): Promise<void> {
+async function sendTestMessage(): Promise<void> {
 	testing.value = true
 	testFeedback.value = null
 
 	try {
 		const response = await axios.post<TestDmResponse>(
 			generateUrl('/apps/discord_mail_router/api/test'),
-			{ discordId: testDiscordId.value.trim() },
+			{
+				discordId: testDiscordId.value.trim(),
+				targetType: testTargetType.value,
+			},
 		)
 		testFeedback.value = {
 			type: 'success',
-			message: response.data?.message ?? t('discord_mail_router', 'Test Direct Message sent successfully.'),
+			message: response.data?.message ?? (
+				testTargetType.value === 'channel'
+					? t('discord_mail_router', 'Test channel message sent successfully.')
+					: t('discord_mail_router', 'Test Direct Message sent successfully.')
+			),
 		}
 	} catch (error: unknown) {
 		testFeedback.value = {

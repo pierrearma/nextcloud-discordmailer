@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\DiscordMailRouter\Config;
 
 use OCA\DiscordMailRouter\AppInfo\Application;
+use OCA\DiscordMailRouter\Mail\RecipientSplitter;
 use OCP\IAppConfig;
 
 /**
@@ -23,10 +24,13 @@ class RouterConfig {
 	public const KEY_ENABLED = 'routing_enabled';
 	public const KEY_BOT_TOKEN = 'bot_token';
 	public const KEY_TARGET_DOMAIN = 'target_domain';
+	public const KEY_CHANNEL_TARGET_DOMAIN = 'channel_target_domain';
+	public const KEY_ALLOWED_CHANNEL_IDS = 'allowed_channel_ids';
 	public const KEY_ATTACHMENT_MODE = 'attachment_mode';
 	public const KEY_EMBED_COLOR = 'embed_color';
 
 	public const DEFAULT_TARGET_DOMAIN = 'id.discord';
+	public const DEFAULT_CHANNEL_TARGET_DOMAIN = 'channel.discord';
 	public const DEFAULT_EMBED_COLOR = '#0082C9';
 
 	public const ATTACHMENT_MODE_TRANSFER = 'transfer';
@@ -97,7 +101,117 @@ class RouterConfig {
 		if (!self::isValidDomain($normalized)) {
 			throw new \InvalidArgumentException('Invalid target domain.');
 		}
+		if ($normalized === $this->getChannelTargetDomain()) {
+			throw new \InvalidArgumentException('Target domain must differ from channel target domain.');
+		}
 		$this->appConfig->setValueString(Application::APP_ID, self::KEY_TARGET_DOMAIN, $normalized);
+	}
+
+	public function getChannelTargetDomain(): string {
+		$raw = $this->appConfig->getValueString(
+			Application::APP_ID,
+			self::KEY_CHANNEL_TARGET_DOMAIN,
+			self::DEFAULT_CHANNEL_TARGET_DOMAIN,
+		);
+		$normalized = self::normalizeDomain($raw);
+		return $normalized !== '' ? $normalized : self::DEFAULT_CHANNEL_TARGET_DOMAIN;
+	}
+
+	public function setChannelTargetDomain(string $domain): void {
+		$normalized = self::normalizeDomain($domain);
+		if (!self::isValidDomain($normalized)) {
+			throw new \InvalidArgumentException('Invalid channel target domain.');
+		}
+		if ($normalized === $this->getTargetDomain()) {
+			throw new \InvalidArgumentException('Channel target domain must differ from user target domain.');
+		}
+		$this->appConfig->setValueString(Application::APP_ID, self::KEY_CHANNEL_TARGET_DOMAIN, $normalized);
+	}
+
+	/**
+	 * Returns the optional allowlist of Discord channel snowflake IDs.
+	 * An empty array means all channels accessible to the bot are allowed.
+	 *
+	 * @return list<string>
+	 */
+	public function getAllowedChannelIds(): array {
+		$raw = $this->appConfig->getValueString(Application::APP_ID, self::KEY_ALLOWED_CHANNEL_IDS, '');
+		$tokens = self::parseAllowedChannelIds($raw);
+		$valid = [];
+		foreach ($tokens as $token) {
+			if (RecipientSplitter::isValidSnowflake($token)) {
+				$valid[] = $token;
+			}
+		}
+		return array_values(array_unique($valid));
+	}
+
+	/**
+	 * Sets the optional allowlist of Discord channel snowflake IDs.
+	 * Passing an empty list clears the allowlist (allowing any channel the bot can access).
+	 *
+	 * @param list<string> $channelIds
+	 */
+	public function setAllowedChannelIds(array $channelIds): void {
+		$normalized = [];
+		foreach ($channelIds as $rawId) {
+			$trimmed = trim($rawId);
+			if ($trimmed === '') {
+				continue;
+			}
+			if (!RecipientSplitter::isValidSnowflake($trimmed)) {
+				throw new \InvalidArgumentException('Invalid Discord channel ID: ' . $trimmed);
+			}
+			$normalized[] = $trimmed;
+		}
+
+		$unique = array_values(array_unique($normalized));
+		if ($unique === []) {
+			$this->appConfig->deleteKey(Application::APP_ID, self::KEY_ALLOWED_CHANNEL_IDS);
+			return;
+		}
+
+		$this->appConfig->setValueString(
+			Application::APP_ID,
+			self::KEY_ALLOWED_CHANNEL_IDS,
+			implode(',', $unique),
+		);
+	}
+
+	/**
+	 * Checks whether a Discord channel snowflake ID is permitted by the allowlist.
+	 * When no allowlist is configured (empty), every channel is allowed.
+	 */
+	public function isChannelAllowed(string $channelId): bool {
+		$allowed = $this->getAllowedChannelIds();
+		if ($allowed === []) {
+			return true;
+		}
+		return in_array($channelId, $allowed, true);
+	}
+
+	/**
+	 * Splits a raw comma/semicolon/whitespace-separated list of channel IDs into trimmed tokens.
+	 *
+	 * @return list<string>
+	 */
+	public static function parseAllowedChannelIds(string $raw): array {
+		$trimmed = trim($raw);
+		if ($trimmed === '') {
+			return [];
+		}
+		$parts = preg_split('/[\s,;]+/', $trimmed);
+		if ($parts === false) {
+			return [];
+		}
+		$result = [];
+		foreach ($parts as $part) {
+			$token = trim($part);
+			if ($token !== '') {
+				$result[] = $token;
+			}
+		}
+		return array_values(array_unique($result));
 	}
 
 	public function getAttachmentMode(): string {
@@ -147,13 +261,15 @@ class RouterConfig {
 	 * Returns admin-safe settings payload for initial state and API responses.
 	 * Never includes the raw bot token.
 	 *
-	 * @return array{enabled: bool, botTokenConfigured: bool, targetDomain: string, attachmentMode: string, embedColor: string}
+	 * @return array{enabled: bool, botTokenConfigured: bool, targetDomain: string, channelTargetDomain: string, allowedChannelIds: list<string>, attachmentMode: string, embedColor: string}
 	 */
 	public function toPublicArray(): array {
 		return [
 			'enabled' => $this->isEnabled(),
 			'botTokenConfigured' => $this->hasBotToken(),
 			'targetDomain' => $this->getTargetDomain(),
+			'channelTargetDomain' => $this->getChannelTargetDomain(),
+			'allowedChannelIds' => $this->getAllowedChannelIds(),
 			'attachmentMode' => $this->getAttachmentMode(),
 			'embedColor' => $this->getEmbedColorHex(),
 		];

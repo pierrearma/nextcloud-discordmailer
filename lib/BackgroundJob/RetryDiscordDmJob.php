@@ -12,6 +12,7 @@ namespace OCA\DiscordMailRouter\BackgroundJob;
 use OCA\DiscordMailRouter\AppInfo\Application;
 use OCA\DiscordMailRouter\Config\RouterConfig;
 use OCA\DiscordMailRouter\Mail\DiscordPayload;
+use OCA\DiscordMailRouter\Mail\RecipientSplitter;
 use OCA\DiscordMailRouter\Service\AttachmentStagingService;
 use OCA\DiscordMailRouter\Service\DiscordApiClient;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -62,6 +63,12 @@ class RetryDiscordDmJob extends QueuedJob {
 		}
 
 		$discordId = isset($argument['discordId']) && is_string($argument['discordId']) ? $argument['discordId'] : '';
+		$targetType = isset($argument['targetType']) && $argument['targetType'] === RecipientSplitter::TARGET_TYPE_CHANNEL
+			? RecipientSplitter::TARGET_TYPE_CHANNEL
+			: RecipientSplitter::TARGET_TYPE_DM;
+		$isChannel = $targetType === RecipientSplitter::TARGET_TYPE_CHANNEL;
+		$idKey = $isChannel ? 'channelId' : 'userId';
+
 		$embed = isset($argument['embed']) && is_array($argument['embed']) ? $argument['embed'] : [];
 		$attempt = isset($argument['attempt']) && is_int($argument['attempt']) ? $argument['attempt'] : 1;
 		$stagingBatchId = isset($argument['stagingBatchId']) && is_string($argument['stagingBatchId'])
@@ -79,8 +86,19 @@ class RetryDiscordDmJob extends QueuedJob {
 
 		if (!$this->config->isEnabled() || !$this->config->hasBotToken()) {
 			$this->logger->warning(
-				'Cancelling RetryDiscordDmJob for user {userId}: router disabled or Bot Token missing.',
-				['app' => Application::APP_ID, 'userId' => $discordId],
+				$isChannel
+					? 'Cancelling RetryDiscordDmJob for channel {channelId}: router disabled or Bot Token missing.'
+					: 'Cancelling RetryDiscordDmJob for user {userId}: router disabled or Bot Token missing.',
+				['app' => Application::APP_ID, 'targetType' => $targetType, $idKey => $discordId],
+			);
+			$this->cleanupStaged($stagingBatchId);
+			return;
+		}
+
+		if ($isChannel && !$this->config->isChannelAllowed($discordId)) {
+			$this->logger->warning(
+				'Cancelling RetryDiscordDmJob for channel {channelId}: channel is no longer in allowed_channel_ids allowlist.',
+				['app' => Application::APP_ID, 'targetType' => $targetType, 'channelId' => $discordId],
 			);
 			$this->cleanupStaged($stagingBatchId);
 			return;
@@ -91,12 +109,16 @@ class RetryDiscordDmJob extends QueuedJob {
 			: [];
 
 		$payload = new DiscordPayload($embed, $attachments);
-		$result = $this->discordApiClient->sendDm($discordId, $payload, false);
+		$result = $isChannel
+			? $this->discordApiClient->sendChannelMessage($discordId, $payload, false)
+			: $this->discordApiClient->sendDm($discordId, $payload, false);
 
 		if ($result->isSent()) {
 			$this->logger->info(
-				'Delivered deferred Discord DM to user {userId} on retry attempt #{attempt}.',
-				['app' => Application::APP_ID, 'userId' => $discordId, 'attempt' => $attempt],
+				$isChannel
+					? 'Delivered deferred Discord message to channel {channelId} on retry attempt #{attempt}.'
+					: 'Delivered deferred Discord DM to user {userId} on retry attempt #{attempt}.',
+				['app' => Application::APP_ID, 'targetType' => $targetType, $idKey => $discordId, 'attempt' => $attempt],
 			);
 			$this->cleanupStaged($stagingBatchId);
 			return;
@@ -104,10 +126,13 @@ class RetryDiscordDmJob extends QueuedJob {
 
 		if ($result->isPermanentFailure()) {
 			$this->logger->warning(
-				'Dropping deferred Discord DM for user {userId} due to permanent error (HTTP {status}, code {code}).',
+				$isChannel
+					? 'Dropping deferred Discord channel message for {channelId} due to permanent error (HTTP {status}, code {code}).'
+					: 'Dropping deferred Discord DM for user {userId} due to permanent error (HTTP {status}, code {code}).',
 				[
 					'app' => Application::APP_ID,
-					'userId' => $discordId,
+					'targetType' => $targetType,
+					$idKey => $discordId,
 					'status' => $result->httpStatus,
 					'code' => $result->discordErrorCode,
 				],
@@ -124,10 +149,13 @@ class RetryDiscordDmJob extends QueuedJob {
 
 			$this->jobList->scheduleAfter(self::class, $this->time->getTime() + $delaySeconds, $argument);
 			$this->logger->warning(
-				'Deferred Discord DM for user {userId} failed transiently (attempt #{attempt}); rescheduled #{nextAttempt} in {delay}s.',
+				$isChannel
+					? 'Deferred Discord channel message for {channelId} failed transiently (attempt #{attempt}); rescheduled #{nextAttempt} in {delay}s.'
+					: 'Deferred Discord DM for user {userId} failed transiently (attempt #{attempt}); rescheduled #{nextAttempt} in {delay}s.',
 				[
 					'app' => Application::APP_ID,
-					'userId' => $discordId,
+					'targetType' => $targetType,
+					$idKey => $discordId,
 					'attempt' => $attempt,
 					'nextAttempt' => $nextAttempt,
 					'delay' => $delaySeconds,
@@ -137,8 +165,10 @@ class RetryDiscordDmJob extends QueuedJob {
 		}
 
 		$this->logger->error(
-			'Giving up on deferred Discord DM for user {userId} after {max} attempts: ' . $result->errorMessage,
-			['app' => Application::APP_ID, 'userId' => $discordId, 'max' => self::MAX_ATTEMPTS],
+			($isChannel
+				? 'Giving up on deferred Discord channel message for {channelId} after {max} attempts: '
+				: 'Giving up on deferred Discord DM for user {userId} after {max} attempts: ') . $result->errorMessage,
+			['app' => Application::APP_ID, 'targetType' => $targetType, $idKey => $discordId, 'max' => self::MAX_ATTEMPTS],
 		);
 		$this->cleanupStaged($stagingBatchId);
 	}

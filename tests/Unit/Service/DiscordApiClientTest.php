@@ -203,4 +203,40 @@ class DiscordApiClientTest extends TestCase {
 		self::assertSame(429, $result->httpStatus);
 		self::assertSame(45.0, $result->retryAfterSeconds);
 	}
+
+	public function testSendChannelMessagePostsDirectlyWithoutCreatingDmChannel(): void {
+		$cacheStore = [];
+		$capturedUrls = [];
+
+		$httpClient = $this->createMock(IClient::class);
+		$httpClient->expects(self::once())->method('post')->willReturnCallback(
+			function (string $url, array $options) use (&$capturedUrls): IResponse {
+				$capturedUrls[] = $url;
+				return $this->mockResponse(200, ['id' => 'msg_chan_1']);
+			},
+		);
+
+		$client = $this->createClient($httpClient, $cacheStore);
+		$result = $client->sendChannelMessage('987654321098765432', new DiscordPayload(['title' => 'Alert', 'description' => 'Server event']));
+
+		self::assertTrue($result->isSent());
+		self::assertSame(['https://discord.com/api/v10/channels/987654321098765432/messages'], $capturedUrls);
+		self::assertSame([], $cacheStore);
+	}
+
+	public function testSendChannelMessageClassifiesMissingPermissions50013AsPermanentFailure(): void {
+		$cacheStore = [];
+
+		$httpClient = $this->createMock(IClient::class);
+		$httpClient->expects(self::once())->method('post')->willReturn(
+			$this->mockResponse(403, ['code' => DiscordApiClient::DISCORD_ERR_MISSING_PERMISSIONS, 'message' => 'Missing Permissions']),
+		);
+
+		$client = $this->createClient($httpClient, $cacheStore);
+		$result = $client->sendChannelMessage('987654321098765432', new DiscordPayload(['title' => 'Alert']));
+
+		self::assertTrue($result->isPermanentFailure());
+		self::assertSame(403, $result->httpStatus);
+		self::assertSame(DiscordApiClient::DISCORD_ERR_MISSING_PERMISSIONS, $result->discordErrorCode);
+	}
 }

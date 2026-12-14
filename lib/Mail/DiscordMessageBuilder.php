@@ -117,19 +117,27 @@ class DiscordMessageBuilder {
 	}
 
 	/**
-	 * Builds a simple localized test DM Embed used by the admin UI test button and occ command.
+	 * Builds a simple localized test Embed used by the admin UI test button and occ command.
 	 */
-	public function buildTestPayload(): DiscordPayload {
+	public function buildTestPayload(string $targetType = RecipientSplitter::TARGET_TYPE_DM): DiscordPayload {
 		$instanceName = $this->defaults->getName();
+		$isChannel = $targetType === RecipientSplitter::TARGET_TYPE_CHANNEL;
+		$description = $isChannel
+			? $this->l10n->t(
+				'Your Discord Mail Router configuration is working properly. Outgoing Nextcloud notifications targeting `@%s` will be delivered to Discord channels.',
+				[$this->config->getChannelTargetDomain()],
+			)
+			: $this->l10n->t(
+				'Your Discord Mail Router configuration is working properly. Outgoing Nextcloud notifications targeting `@%s` will be delivered as Discord Direct Messages.',
+				[$this->config->getTargetDomain()],
+			);
+
 		$embed = [
 			'title' => $this->truncateSimple(
 				$this->l10n->t('%s — Test notification', [$instanceName]),
 				self::MAX_TITLE_LENGTH,
 			),
-			'description' => $this->l10n->t(
-				'Your Discord Mail Router configuration is working properly. Outgoing Nextcloud notifications targeting `@%s` will be delivered as Discord Direct Messages.',
-				[$this->config->getTargetDomain()],
-			),
+			'description' => $description,
 			'color' => $this->config->getEmbedColorInt(),
 			'timestamp' => gmdate('c'),
 			'footer' => [

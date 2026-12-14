@@ -13,6 +13,7 @@ use OCA\DiscordMailRouter\AppInfo\Application;
 use OCA\DiscordMailRouter\Config\RouterConfig;
 use OCA\DiscordMailRouter\Mail\DiscordDeliveryResult;
 use OCA\DiscordMailRouter\Mail\DiscordPayload;
+use OCA\DiscordMailRouter\Mail\RecipientSplitter;
 use OCP\Http\Client\IClientService;
 use OCP\Http\Client\IResponse;
 use OCP\ICacheFactory;
@@ -36,7 +37,9 @@ class DiscordApiClient {
 
 	public const DISCORD_ERR_UNKNOWN_CHANNEL = 10003;
 	public const DISCORD_ERR_UNKNOWN_USER = 10013;
+	public const DISCORD_ERR_MISSING_ACCESS = 50001;
 	public const DISCORD_ERR_CANNOT_DM_USER = 50007;
+	public const DISCORD_ERR_MISSING_PERMISSIONS = 50013;
 
 	/** @var callable(int): void */
 	private $sleepMicros;
@@ -86,7 +89,26 @@ class DiscordApiClient {
 			$result = $this->postMessage($refreshedChannel, $payload, $token, false);
 		}
 
-		$this->logDeliveryOutcome($discordUserId, $result);
+		$this->logDeliveryOutcome($discordUserId, $result, RecipientSplitter::TARGET_TYPE_DM);
+
+		return $result;
+	}
+
+	/**
+	 * Posts a Discord message directly to a guild text channel, announcement channel, or thread.
+	 */
+	public function sendChannelMessage(string $discordChannelId, DiscordPayload $payload, bool $allowQuickRetry = true): DiscordDeliveryResult {
+		$token = $this->config->getBotToken();
+		if ($token === '') {
+			$this->logger->error(
+				'Cannot send Discord message to channel {channelId}: Bot Token is not configured.',
+				['app' => Application::APP_ID, 'channelId' => $discordChannelId],
+			);
+			return DiscordDeliveryResult::permanentFailure('Discord Bot Token is not configured.');
+		}
+
+		$result = $this->postMessage($discordChannelId, $payload, $token, $allowQuickRetry);
+		$this->logDeliveryOutcome($discordChannelId, $result, RecipientSplitter::TARGET_TYPE_CHANNEL);
 
 		return $result;
 	}
@@ -313,29 +335,42 @@ class DiscordApiClient {
 		$cache->remove('dm_' . $discordUserId);
 	}
 
-	private function logDeliveryOutcome(string $discordUserId, DiscordDeliveryResult $result): void {
+	private function logDeliveryOutcome(
+		string $targetId,
+		DiscordDeliveryResult $result,
+		string $targetType = RecipientSplitter::TARGET_TYPE_DM,
+	): void {
+		$isChannel = $targetType === RecipientSplitter::TARGET_TYPE_CHANNEL;
 		$context = [
 			'app' => Application::APP_ID,
-			'userId' => $discordUserId,
+			$isChannel ? 'channelId' : 'userId' => $targetId,
+			'targetType' => $targetType,
 			'httpStatus' => $result->httpStatus,
 			'discordCode' => $result->discordErrorCode,
 		];
 
 		if ($result->isSent()) {
-			$this->logger->debug('Delivered Discord DM to user {userId}.', $context);
+			$this->logger->debug(
+				$isChannel
+					? 'Delivered Discord message to channel {channelId}.'
+					: 'Delivered Discord DM to user {userId}.',
+				$context,
+			);
 			return;
 		}
 
 		if ($result->isTransientFailure()) {
 			$context['retryAfter'] = $result->retryAfterSeconds;
 			$this->logger->warning(
-				'Transient Discord delivery error for user {userId}: ' . $result->errorMessage,
+				($isChannel
+					? 'Transient Discord delivery error for channel {channelId}: '
+					: 'Transient Discord delivery error for user {userId}: ') . $result->errorMessage,
 				$context,
 			);
 			return;
 		}
 
-		if ($result->discordErrorCode === self::DISCORD_ERR_CANNOT_DM_USER) {
+		if (!$isChannel && $result->discordErrorCode === self::DISCORD_ERR_CANNOT_DM_USER) {
 			$this->logger->warning(
 				'Discord user {userId} does not accept DMs from this bot (code 50007).',
 				$context,
@@ -343,9 +378,33 @@ class DiscordApiClient {
 			return;
 		}
 
-		if ($result->discordErrorCode === self::DISCORD_ERR_UNKNOWN_USER) {
+		if (!$isChannel && $result->discordErrorCode === self::DISCORD_ERR_UNKNOWN_USER) {
 			$this->logger->warning(
 				'Discord user {userId} does not exist (code 10013).',
+				$context,
+			);
+			return;
+		}
+
+		if ($isChannel && $result->discordErrorCode === self::DISCORD_ERR_UNKNOWN_CHANNEL) {
+			$this->logger->warning(
+				'Discord channel {channelId} does not exist (code 10003).',
+				$context,
+			);
+			return;
+		}
+
+		if ($isChannel && $result->discordErrorCode === self::DISCORD_ERR_MISSING_ACCESS) {
+			$this->logger->warning(
+				'Bot lacks access to Discord channel {channelId} (code 50001).',
+				$context,
+			);
+			return;
+		}
+
+		if ($isChannel && $result->discordErrorCode === self::DISCORD_ERR_MISSING_PERMISSIONS) {
+			$this->logger->warning(
+				'Bot lacks permissions to post in Discord channel {channelId} (code 50013).',
 				$context,
 			);
 			return;
@@ -360,7 +419,9 @@ class DiscordApiClient {
 		}
 
 		$this->logger->error(
-			'Permanent Discord delivery error for user {userId}: ' . $result->errorMessage,
+			($isChannel
+				? 'Permanent Discord delivery error for channel {channelId}: '
+				: 'Permanent Discord delivery error for user {userId}: ') . $result->errorMessage,
 			$context,
 		);
 	}

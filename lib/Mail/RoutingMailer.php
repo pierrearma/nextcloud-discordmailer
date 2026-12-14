@@ -72,11 +72,13 @@ class RoutingMailer implements IMailer {
 		}
 
 		$targetDomain = $this->config->getTargetDomain();
+		$channelTargetDomain = $this->config->getChannelTargetDomain();
 		$partition = $this->splitter->partition(
 			$message->getTo(),
 			$message->getCc(),
 			$message->getBcc(),
 			$targetDomain,
+			$channelTargetDomain,
 		);
 
 		// Fast path: pure classic email with zero Discord recipients.
@@ -139,14 +141,32 @@ class RoutingMailer implements IMailer {
 			foreach ($partition->discordRecipients as $recipient) {
 				$discordId = $recipient['id'];
 				$originalEmail = $recipient['email'];
-				$result = $this->discordApiClient->sendDm($discordId, $payload, true);
+				$targetType = $recipient['type'];
+
+				if ($targetType === RecipientSplitter::TARGET_TYPE_CHANNEL) {
+					if (!$this->config->isChannelAllowed($discordId)) {
+						$this->logger->warning(
+							'Blocked Discord channel "{channelId}" ({address}): not in allowed_channel_ids allowlist.',
+							[
+								'app' => Application::APP_ID,
+								'channelId' => $discordId,
+								'address' => $originalEmail,
+							],
+						);
+						$failedRecipients[] = $originalEmail;
+						continue;
+					}
+					$result = $this->discordApiClient->sendChannelMessage($discordId, $payload, true);
+				} else {
+					$result = $this->discordApiClient->sendDm($discordId, $payload, true);
+				}
 
 				if ($result->isSent()) {
 					continue;
 				}
 
 				if ($result->isTransientFailure()) {
-					$this->scheduleRetry($discordId, $originalEmail, $payload, $result);
+					$this->scheduleRetry($discordId, $originalEmail, $targetType, $payload, $result);
 					continue;
 				}
 
@@ -187,6 +207,7 @@ class RoutingMailer implements IMailer {
 	private function scheduleRetry(
 		string $discordId,
 		string $originalEmail,
+		string $targetType,
 		DiscordPayload $payload,
 		DiscordDeliveryResult $result,
 	): void {
@@ -196,20 +217,27 @@ class RoutingMailer implements IMailer {
 		$argument = [
 			'discordId' => $discordId,
 			'originalEmail' => $originalEmail,
+			'targetType' => $targetType,
 			'embed' => $payload->embed,
 			'attempt' => 1,
 			'stagingBatchId' => $staged['batchId'] ?? null,
 			'stagedAttachments' => $staged['items'] ?? [],
 		];
 
+		$isChannel = $targetType === RecipientSplitter::TARGET_TYPE_CHANNEL;
+		$idKey = $isChannel ? 'channelId' : 'userId';
+
 		try {
 			$this->jobList->scheduleAfter(RetryDiscordDmJob::class, time() + $delaySeconds, $argument);
 			$this->logger->info(
-				'Scheduled background retry #{attempt} for Discord user {userId} in {delay}s.',
+				$isChannel
+					? 'Scheduled background retry #{attempt} for Discord channel {channelId} in {delay}s.'
+					: 'Scheduled background retry #{attempt} for Discord user {userId} in {delay}s.',
 				[
 					'app' => Application::APP_ID,
 					'attempt' => 1,
-					'userId' => $discordId,
+					'targetType' => $targetType,
+					$idKey => $discordId,
 					'delay' => $delaySeconds,
 				],
 			);
@@ -218,8 +246,10 @@ class RoutingMailer implements IMailer {
 				$this->stagingService->cleanup($staged['batchId']);
 			}
 			$this->logger->error(
-				'Failed to schedule RetryDiscordDmJob for user {userId}: ' . $e->getMessage(),
-				['app' => Application::APP_ID, 'userId' => $discordId, 'exception' => $e],
+				($isChannel
+					? 'Failed to schedule RetryDiscordDmJob for channel {channelId}: '
+					: 'Failed to schedule RetryDiscordDmJob for user {userId}: ') . $e->getMessage(),
+				['app' => Application::APP_ID, 'targetType' => $targetType, $idKey => $discordId, 'exception' => $e],
 			);
 		}
 	}

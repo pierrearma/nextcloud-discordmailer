@@ -5,10 +5,14 @@
 
 export type AttachmentMode = 'transfer' | 'list_only' | 'ignore'
 
+export type DiscordTargetType = 'dm' | 'channel'
+
 export interface RouterSettingsState {
 	enabled: boolean
 	botTokenConfigured: boolean
 	targetDomain: string
+	channelTargetDomain: string
+	allowedChannelIds: string[]
 	attachmentMode: AttachmentMode
 	embedColor: string
 }
@@ -18,6 +22,8 @@ export interface SaveSettingsPayload {
 	botToken?: string
 	clearBotToken?: boolean
 	targetDomain?: string
+	channelTargetDomain?: string
+	allowedChannelIds?: string
 	attachmentMode?: AttachmentMode
 	embedColor?: string
 }

@@ -17,8 +17,8 @@ class RecipientPartition {
 	 * @param array<int|string, string> $classicTo Preserved Nextcloud address array
 	 * @param array<int|string, string> $classicCc Preserved Nextcloud address array
 	 * @param array<int|string, string> $classicBcc Preserved Nextcloud address array
-	 * @param list<array{id: string, email: string}> $discordRecipients Deduplicated Discord snowflake recipients
-	 * @param list<string> $invalidDiscordAddresses Addresses matching target domain with invalid snowflake local-part
+	 * @param list<array{id: string, email: string, type: 'dm'|'channel'}> $discordRecipients Deduplicated Discord snowflake recipients (DMs and channels)
+	 * @param list<string> $invalidDiscordAddresses Addresses matching virtual Discord domains with invalid snowflake local-part
 	 */
 	public function __construct(
 		public readonly array $classicTo,

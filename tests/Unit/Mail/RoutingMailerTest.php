@@ -27,13 +27,19 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Mime\Email;
 
 class RoutingMailerTest extends TestCase {
-	private function createConfig(bool $enabled = true, string $token = 'bot-secret'): RouterConfig {
+	private function createConfig(
+		bool $enabled = true,
+		string $token = 'bot-secret',
+		string $allowedChannelIds = '',
+	): RouterConfig {
 		$appConfig = $this->createMock(IAppConfig::class);
 		$appConfig->method('getValueBool')->willReturn($enabled);
 		$appConfig->method('getValueString')->willReturnCallback(
 			static fn (string $app, string $key, string $default = ''): string => match ($key) {
 				RouterConfig::KEY_BOT_TOKEN => $token,
 				RouterConfig::KEY_TARGET_DOMAIN => 'id.discord',
+				RouterConfig::KEY_CHANNEL_TARGET_DOMAIN => 'channel.discord',
+				RouterConfig::KEY_ALLOWED_CHANNEL_IDS => $allowedChannelIds,
 				default => $default,
 			},
 		);
@@ -187,5 +193,86 @@ class RoutingMailerTest extends TestCase {
 		$failed = $router->send($message);
 
 		self::assertSame(['193737921407221760@id.discord'], $failed);
+	}
+
+	public function testRoutesChannelRecipientsAndEnforcesOptionalAllowlist(): void {
+		$nativeMailer = $this->createMock(IMailer::class);
+		$nativeMailer->expects(self::never())->method('send');
+
+		$builder = $this->createMock(DiscordMessageBuilder::class);
+		$builder->method('build')->willReturn(new DiscordPayload(['title' => 'Alert', 'description' => 'Disk full']));
+
+		$apiClient = $this->createMock(DiscordApiClient::class);
+		$apiClient->expects(self::never())->method('sendDm');
+		$apiClient->expects(self::once())
+			->method('sendChannelMessage')
+			->with('987654321098765432', self::isInstanceOf(DiscordPayload::class), true)
+			->willReturn(DiscordDeliveryResult::sent());
+
+		$router = new RoutingMailer(
+			$nativeMailer,
+			$this->createConfig(allowedChannelIds: '987654321098765432'),
+			new RecipientSplitter(),
+			$builder,
+			$apiClient,
+			$this->createMock(AttachmentStagingService::class),
+			$this->createMock(IJobList::class),
+			$this->createMock(LoggerInterface::class),
+		);
+
+		$message = new Message(new Email(), false);
+		$message->setSubject('Alert');
+		$message->setTo([
+			'987654321098765432@channel.discord',
+			'111222333444555666@channel.discord',
+		]);
+
+		$failed = $router->send($message);
+
+		// Allowed channel succeeded; non-allowlisted channel failed without leaking to SMTP.
+		self::assertSame(['111222333444555666@channel.discord'], $failed);
+	}
+
+	public function testTransientChannelFailureSchedulesRetryJobWithChannelTargetType(): void {
+		$nativeMailer = $this->createMock(IMailer::class);
+		$nativeMailer->expects(self::never())->method('send');
+
+		$builder = $this->createMock(DiscordMessageBuilder::class);
+		$builder->method('build')->willReturn(new DiscordPayload(['title' => 'Alert', 'description' => 'Body']));
+
+		$apiClient = $this->createMock(DiscordApiClient::class);
+		$apiClient->expects(self::once())
+			->method('sendChannelMessage')
+			->with('987654321098765432', self::isInstanceOf(DiscordPayload::class), true)
+			->willReturn(DiscordDeliveryResult::transientFailure('503', 503));
+
+		$jobList = $this->createMock(IJobList::class);
+		$jobList->expects(self::once())
+			->method('scheduleAfter')
+			->with(
+				RetryDiscordDmJob::class,
+				self::greaterThan(time()),
+				self::callback(static fn (array $arg): bool => $arg['discordId'] === '987654321098765432'
+					&& $arg['targetType'] === RecipientSplitter::TARGET_TYPE_CHANNEL
+					&& $arg['attempt'] === 1),
+			);
+
+		$router = new RoutingMailer(
+			$nativeMailer,
+			$this->createConfig(),
+			new RecipientSplitter(),
+			$builder,
+			$apiClient,
+			$this->createMock(AttachmentStagingService::class),
+			$jobList,
+			$this->createMock(LoggerInterface::class),
+		);
+
+		$message = new Message(new Email(), false);
+		$message->setTo(['987654321098765432@channel.discord']);
+
+		$failed = $router->send($message);
+
+		self::assertSame([], $failed);
 	}
 }

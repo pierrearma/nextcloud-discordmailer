@@ -21,6 +21,9 @@ class RecipientSplitter {
 	 */
 	public const SNOWFLAKE_PATTERN = '/^\d{17,20}$/';
 
+	public const TARGET_TYPE_DM = 'dm';
+	public const TARGET_TYPE_CHANNEL = 'channel';
+
 	/**
 	 * @param array<int|string, string> $to
 	 * @param array<int|string, string> $cc
@@ -31,16 +34,18 @@ class RecipientSplitter {
 		array $cc,
 		array $bcc,
 		string $targetDomain = RouterConfig::DEFAULT_TARGET_DOMAIN,
+		string $channelTargetDomain = RouterConfig::DEFAULT_CHANNEL_TARGET_DOMAIN,
 	): RecipientPartition {
 		$normalizedDomain = RouterConfig::normalizeDomain($targetDomain);
+		$normalizedChannelDomain = RouterConfig::normalizeDomain($channelTargetDomain);
 
 		$seenDiscordIds = [];
 		$discordRecipients = [];
 		$invalidDiscordAddresses = [];
 
-		$classicTo = $this->splitField($to, $normalizedDomain, $seenDiscordIds, $discordRecipients, $invalidDiscordAddresses);
-		$classicCc = $this->splitField($cc, $normalizedDomain, $seenDiscordIds, $discordRecipients, $invalidDiscordAddresses);
-		$classicBcc = $this->splitField($bcc, $normalizedDomain, $seenDiscordIds, $discordRecipients, $invalidDiscordAddresses);
+		$classicTo = $this->splitField($to, $normalizedDomain, $normalizedChannelDomain, $seenDiscordIds, $discordRecipients, $invalidDiscordAddresses);
+		$classicCc = $this->splitField($cc, $normalizedDomain, $normalizedChannelDomain, $seenDiscordIds, $discordRecipients, $invalidDiscordAddresses);
+		$classicBcc = $this->splitField($bcc, $normalizedDomain, $normalizedChannelDomain, $seenDiscordIds, $discordRecipients, $invalidDiscordAddresses);
 
 		return new RecipientPartition(
 			$classicTo,
@@ -56,11 +61,23 @@ class RecipientSplitter {
 	}
 
 	/**
-	 * Extracts the Discord snowflake ID from an email address if it matches the target domain.
+	 * Extracts the Discord user snowflake ID from an email address if it matches the DM target domain.
 	 * Returns null if the address does not target the domain or has an invalid snowflake.
 	 */
 	public static function extractDiscordId(string $email, string $targetDomain): ?string {
-		$normalizedDomain = RouterConfig::normalizeDomain($targetDomain);
+		return self::extractSnowflakeForDomain($email, $targetDomain);
+	}
+
+	/**
+	 * Extracts the Discord channel snowflake ID from an email address if it matches the channel target domain.
+	 * Returns null if the address does not target the domain or has an invalid snowflake.
+	 */
+	public static function extractChannelId(string $email, string $channelTargetDomain): ?string {
+		return self::extractSnowflakeForDomain($email, $channelTargetDomain);
+	}
+
+	private static function extractSnowflakeForDomain(string $email, string $expectedDomain): ?string {
+		$normalizedDomain = RouterConfig::normalizeDomain($expectedDomain);
 		$parts = self::splitEmail($email);
 		if ($parts === null) {
 			return null;
@@ -75,13 +92,14 @@ class RecipientSplitter {
 	/**
 	 * @param array<int|string, string> $addresses
 	 * @param array<string, true> $seenDiscordIds
-	 * @param list<array{id: string, email: string}> $discordRecipients
+	 * @param list<array{id: string, email: string, type: 'dm'|'channel'}> $discordRecipients
 	 * @param list<string> $invalidDiscordAddresses
 	 * @return array<int|string, string>
 	 */
 	private function splitField(
 		array $addresses,
 		string $normalizedDomain,
+		string $normalizedChannelDomain,
 		array &$seenDiscordIds,
 		array &$discordRecipients,
 		array &$invalidDiscordAddresses,
@@ -98,21 +116,31 @@ class RecipientSplitter {
 			}
 
 			$parts = self::splitEmail($email);
-			if ($parts !== null && $parts[1] === $normalizedDomain) {
-				$localPart = $parts[0];
-				if (self::isValidSnowflake($localPart)) {
-					$dedupKey = 'u_' . $localPart;
-					if (!isset($seenDiscordIds[$dedupKey])) {
-						$seenDiscordIds[$dedupKey] = true;
-						$discordRecipients[] = [
-							'id' => $localPart,
-							'email' => $email,
-						];
-					}
-				} else {
-					$invalidDiscordAddresses[] = $email;
+			if ($parts !== null) {
+				$targetType = null;
+				if ($parts[1] === $normalizedDomain) {
+					$targetType = self::TARGET_TYPE_DM;
+				} elseif ($normalizedChannelDomain !== '' && $parts[1] === $normalizedChannelDomain) {
+					$targetType = self::TARGET_TYPE_CHANNEL;
 				}
-				continue;
+
+				if ($targetType !== null) {
+					$localPart = $parts[0];
+					if (self::isValidSnowflake($localPart)) {
+						$dedupKey = $targetType . '_' . $localPart;
+						if (!isset($seenDiscordIds[$dedupKey])) {
+							$seenDiscordIds[$dedupKey] = true;
+							$discordRecipients[] = [
+								'id' => $localPart,
+								'email' => $email,
+								'type' => $targetType,
+							];
+						}
+					} else {
+						$invalidDiscordAddresses[] = $email;
+					}
+					continue;
+				}
 			}
 
 			if ($displayName === null) {

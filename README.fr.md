@@ -8,19 +8,20 @@ Extension Nextcloud (compatible **Nextcloud 35 / Hub 26**, PHP 8.2+) agissant co
 
 - **Routage sélectif basé sur le domaine** :
   - Destinataires classiques (ex. `contact@example.com`) → envoyés via la configuration SMTP/Sendmail native de Nextcloud.
-  - Destinataires Discord (`<discord_user_id>@id.discord`, domaine configurable) → interceptés et envoyés en message privé (DM) via l'**API REST Discord v10** (Bot Token).
-  - E-mails mixtes (`To`, `Cc`, `Bcc`) → séparation stricte des canaux, **zéro fuite** d'adresses `@id.discord` dans les en-têtes SMTP.
+  - Destinataires Messages privés Discord (`<discord_user_id>@id.discord`, domaine configurable) → interceptés et envoyés en message privé (DM) via l'**API REST Discord v10** (Bot Token).
+  - Destinataires Canaux Discord (`<discord_channel_id>@channel.discord`, domaine configurable, avec liste blanche optionnelle d'IDs de canaux) → publiés directement dans les salons textuels, salons d'annonces ou fils (threads) Discord via le même Bot.
+  - E-mails mixtes (`To`, `Cc`, `Bcc`) → séparation stricte des canaux, **zéro fuite** d'adresses virtuelles Discord dans les en-têtes SMTP.
 - **Conversion HTML → Markdown & Embed Discord** :
   - Conversion propre du HTML Nextcloud (`<a href>` → `[texte](url)`, gras, italique, listes, citations, nettoyage `<style>` / `<script>` / logo `cid:`), fallback sur `PlainBody`, respect strict des limites Discord (256 / 4096 / 6000 caractères).
   - Gestion des pièces jointes configurable en administration : transfert (`transfer`, jusqu'à 10 Mo par fichier, invitations `.ics` incluses), liste seule (`list_only`), ou ignoré (`ignore`).
 - **Résilience & Rate-Limit** :
   - Cache des canaux DM via `OCP\ICacheFactory` (TTL 24 h).
   - Retry immédiat court sur HTTP 429 (`Retry-After <= 3s`) et **rattrapage asynchrone automatique** via `OCP\BackgroundJob\QueuedJob` (`cron.php`, backoff exponentiel, 5 tentatives max) pour les rate-limits prolongés et erreurs `5xx`.
-  - Aucun retry sur les erreurs permanentes (`50007` DM fermés, `10013` utilisateur inconnu, `401` token invalide).
+  - Aucun retry sur les erreurs permanentes (`50007` DM fermés, `10013` utilisateur inconnu, `10003` canal introuvable, `50001` accès manquant, `50013` permissions manquantes, `401` token invalide).
 - **Administration & Multilingue** :
-  - Page d'administration Vue 3 / `@nextcloud/vue` (**Paramètres d'administration → Routeur Mail Discord**) avec bouton de test DM.
+  - Page d'administration Vue 3 / `@nextcloud/vue` (**Paramètres d'administration → Routeur Mail Discord**) avec outil de test DM / Canal et liste blanche optionnelle de canaux.
   - Multilingue natif Nextcloud : anglais (`l10n/en.json` & `l10n/en.js`, également langue source) et français (`l10n/fr.json` & `l10n/fr.js`).
-  - Commande CLI `occ discord_mail_router:test <discord_id>`.
+  - Commande CLI `occ discord_mail_router:test <discord_id> [--channel]`.
 
 ## Installation sur Nextcloud 35
 
@@ -67,14 +68,18 @@ sudo -u www-data php occ config:app:set discord_mail_router bot_token --value="V
 # Options facultatives (valeurs par défaut ci-dessous)
 sudo -u www-data php occ config:app:set discord_mail_router routing_enabled --value="true" --type=boolean
 sudo -u www-data php occ config:app:set discord_mail_router target_domain --value="id.discord"
+sudo -u www-data php occ config:app:set discord_mail_router channel_target_domain --value="channel.discord"
+sudo -u www-data php occ config:app:set discord_mail_router allowed_channel_ids --value="" # liste optionnelle d'IDs séparés par des virgules
 sudo -u www-data php occ config:app:set discord_mail_router attachment_mode --value="transfer"
 sudo -u www-data php occ config:app:set discord_mail_router embed_color --value="#0082C9"
 
-# Tester l'envoi d'un DM depuis la ligne de commande
+# Tester l'envoi d'un DM ou d'un message de canal depuis la ligne de commande
 sudo -u www-data php occ discord_mail_router:test 193737921407221760
+sudo -u www-data php occ discord_mail_router:test 123456789012345678 --channel
 ```
 
-> Pour que le bot puisse envoyer un DM à un utilisateur Discord, le bot et l'utilisateur doivent partager au moins un serveur Discord et l'utilisateur doit autoriser les messages privés des membres du serveur.
+> - Pour les **Messages privés (DM)**, le bot et l'utilisateur doivent partager au moins un serveur Discord et l'utilisateur doit autoriser les messages privés des membres du serveur.
+> - Pour les **Canaux Discord**, le bot doit être présent sur le serveur et disposer des permissions `Voir le salon`, `Envoyer des messages`, `Intégrer des liens`, et `Joindre des fichiers` (si le transfert de pièces jointes est activé) sur le canal cible.
 
 ## Développement, Tests & Packaging
 
